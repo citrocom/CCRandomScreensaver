@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// CCRandomScreensaver - Copyright (C) 2026 Markus Debus, CITRO Computer
+//
+// Settings.h - User settings, stored per user in the registry:
+//   HKEY_CURRENT_USER\Software\CITRO Computer\CCRandomScreensaver
+//
+//   Value            Type          Meaning
+//   ---------------  ------------  ------------------------------------------
+//   Excluded         REG_MULTI_SZ  Lower-case file names of excluded savers
+//   RotateEnabled    REG_DWORD     1 = switch screensaver periodically
+//   RotateMinutes    REG_DWORD     Interval for switching (1..1440 minutes)
+//   AvoidRepeat      REG_DWORD     1 = never pick the previous one again
+//   LivePreview      REG_DWORD     1 = live preview in the Windows dialog
+//   LastScreensaver  REG_SZ        File name of the saver shown last
+
+#pragma once
+
+#include <set>
+#include <string>
+
+namespace ccrs {
+
+struct Settings {
+    static constexpr int kMinRotateMinutes = 1;
+    static constexpr int kMaxRotateMinutes = 1440;  // one day
+
+    // Screensavers are identified by their lower-case file name (e.g.
+    // "bubbles.scr"). An exclusion list (instead of an inclusion list) means
+    // that newly installed screensavers take part automatically.
+    std::set<std::wstring> excluded;
+
+    bool rotate = false;       // switch to another screensaver periodically
+    int rotateMinutes = 10;    // switching interval
+    bool avoidRepeat = true;   // do not show the same screensaver twice in a row
+    bool livePreview = true;   // delegate the small preview to a random screensaver
+    std::wstring lastSaver;    // file name of the screensaver shown last
+
+    // Loads the settings; missing values get their defaults.
+    static Settings Load();
+
+    // Saves all settings except "LastScreensaver" (see SaveLastScreensaver).
+    bool Save() const;
+
+    // Remembers the screensaver that is shown now (for "avoid repeat").
+    static void SaveLastScreensaver(const std::wstring& key);
+};
+
+}  // namespace ccrs
