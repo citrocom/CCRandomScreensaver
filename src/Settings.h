@@ -11,6 +11,7 @@
 //   RotateMinutes    REG_DWORD     Interval for switching (1..1440 minutes)
 //   AvoidRepeat      REG_DWORD     1 = never pick the previous one again
 //   LivePreview      REG_DWORD     1 = live preview in the Windows dialog
+//   HideDesktop      REG_DWORD     1 = black background behind the screensaver
 //   LastScreensaver  REG_SZ        File name of the saver shown last
 
 #pragma once
@@ -33,6 +34,11 @@ struct Settings {
     int rotateMinutes = 10;    // switching interval
     bool avoidRepeat = true;   // do not show the same screensaver twice in a row
     bool livePreview = true;   // delegate the small preview to a random screensaver
+    // Keep a black cover window directly behind the running screensaver: the
+    // desktop is never visible, and screensavers that show the desktop (e.g.
+    // Bubbles, which takes a picture of the screen when it starts) show black.
+    // When off, the cover stays hidden and such screensavers show the desktop.
+    bool hideDesktop = true;
     std::wstring lastSaver;    // file name of the screensaver shown last
 
     // Loads the settings; missing values get their defaults.

@@ -17,6 +17,7 @@ constexpr wchar_t kValueRotateEnabled[] = L"RotateEnabled";
 constexpr wchar_t kValueRotateMinutes[] = L"RotateMinutes";
 constexpr wchar_t kValueAvoidRepeat[] = L"AvoidRepeat";
 constexpr wchar_t kValueLivePreview[] = L"LivePreview";
+constexpr wchar_t kValueHideDesktop[] = L"HideDesktop";
 constexpr wchar_t kValueLastScreensaver[] = L"LastScreensaver";
 
 DWORD ReadDword(HKEY key, const wchar_t* name, DWORD defaultValue)
@@ -115,6 +116,7 @@ Settings Settings::Load()
                                         kMinRotateMinutes, kMaxRotateMinutes);
     settings.avoidRepeat = ReadDword(key, kValueAvoidRepeat, settings.avoidRepeat ? 1 : 0) != 0;
     settings.livePreview = ReadDword(key, kValueLivePreview, settings.livePreview ? 1 : 0) != 0;
+    settings.hideDesktop = ReadDword(key, kValueHideDesktop, settings.hideDesktop ? 1 : 0) != 0;
     settings.lastSaver = ToLower(ReadString(key, kValueLastScreensaver));
 
     RegCloseKey(key);
@@ -133,6 +135,7 @@ bool Settings::Save() const
                      static_cast<DWORD>(std::clamp(rotateMinutes, kMinRotateMinutes, kMaxRotateMinutes)));
     ok &= WriteDword(key, kValueAvoidRepeat, avoidRepeat ? 1 : 0);
     ok &= WriteDword(key, kValueLivePreview, livePreview ? 1 : 0);
+    ok &= WriteDword(key, kValueHideDesktop, hideDesktop ? 1 : 0);
 
     RegCloseKey(key);
     return ok;

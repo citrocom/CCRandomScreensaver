@@ -11,7 +11,7 @@
 
 #define CCRS_VER_MAJOR 1
 #define CCRS_VER_MINOR 0
-#define CCRS_VER_PATCH 1
+#define CCRS_VER_PATCH 2
 #define CCRS_VER_BUILD 0
 
 // Numeric form for FILEVERSION / PRODUCTVERSION in the .rc file.
@@ -19,8 +19,8 @@
 
 // String forms. Kept as literals because rc.exe does not reliably support
 // string concatenation of stringized macros.
-#define CCRS_VERSION_STRING  "1.0.1.0"
-#define CCRS_VERSION_WSTRING L"1.0.1"
+#define CCRS_VERSION_STRING  "1.0.2.0"
+#define CCRS_VERSION_WSTRING L"1.0.2"
 
 #define CCRS_COPYRIGHT_STRING  "(c) 2026 Markus Debus, CITRO Computer"
 #define CCRS_COPYRIGHT_WSTRING L"(c) 2026 Markus Debus, CITRO Computer"

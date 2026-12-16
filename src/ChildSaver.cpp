@@ -108,6 +108,26 @@ bool ChildSaver::HasVisibleWindow(HWND parent) const
     return process_ && !FindProcessWindows(processId_, parent, true).empty();
 }
 
+HWND ChildSaver::MainWindow() const
+{
+    if (!process_)
+        return nullptr;
+    HWND best = nullptr;
+    long long bestArea = 0;
+    for (HWND window : FindProcessWindows(processId_, nullptr, true)) {
+        RECT rect;
+        if (!GetWindowRect(window, &rect))
+            continue;
+        const long long area =
+            static_cast<long long>(rect.right - rect.left) * static_cast<long long>(rect.bottom - rect.top);
+        if (area > bestArea) {
+            bestArea = area;
+            best = window;
+        }
+    }
+    return best;
+}
+
 void ChildSaver::Close(HWND parent, DWORD graceMs)
 {
     if (!process_)

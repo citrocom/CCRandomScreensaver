@@ -36,6 +36,10 @@ public:
     // top-level windows are checked, otherwise the children of parent.
     bool HasVisibleWindow(HWND parent = nullptr) const;
 
+    // The largest visible top-level window of the child (its screensaver
+    // window), or nullptr if it has none (yet).
+    HWND MainWindow() const;
+
     // Asks the child to end by posting WM_CLOSE to its windows (the polite
     // way, so it can clean up). If it is still running after graceMs
     // milliseconds, it is terminated.

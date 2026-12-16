@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.2 – 2026-12-16
+
+- Fixed: when switching to another screensaver, the desktop was briefly visible. The
+  black cover window was moved to the bottom of the window order while a screensaver
+  ran, and Windows did not allow it to be brought back on top in time.
+  The cover now stays directly behind the running screensaver and therefore always
+  above all other windows; between two screensavers the screen is black.
+- A key press now always ends the screensaver, even if the screensaver started by a
+  switch did not get the keyboard focus
+- Switching never picks the screensaver that is currently running
+- New option "Hide the desktop behind transparent screensavers" (default: on).
+  Screensavers that show the desktop as their background (e.g. Bubbles) now show black.
+  Turn the option off to see the desktop behind them, as when Windows starts them.
+
 ## 1.0.1 – 2026-12-14
 
 Fixes for the preview in the Windows Screen Saver Settings dialog.

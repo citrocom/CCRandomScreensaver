@@ -26,6 +26,7 @@
 #define IDC_AVOID_REPEAT       1012
 #define IDC_LIVE_PREVIEW       1013
 #define IDC_VERSION            1014
+#define IDC_HIDE_DESKTOP       1015
 
 #ifndef IDC_STATIC
 #define IDC_STATIC             (-1)

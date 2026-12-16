@@ -6,6 +6,7 @@
 #include "Common.h"
 
 #include <cstdarg>
+#include <cstdio>
 #include <cwchar>
 #include <vector>
 
@@ -85,6 +86,18 @@ void DebugLog(const wchar_t* format, ...)
     line += message;
     line += L"\n";
     OutputDebugStringW(line.c_str());
+
+#ifdef CCRS_FILE_LOG
+    // Test builds only (-DCCRS_FILE_LOG): additionally append to a log file.
+    wchar_t path[MAX_PATH];
+    if (GetTempPathW(MAX_PATH, path)) {
+        std::wstring file = std::wstring(path) + L"CCRandomScreensaver.log";
+        if (FILE* log = _wfopen(file.c_str(), L"a")) {
+            fwprintf(log, L"%lu %ls", GetTickCount(), line.c_str());
+            fclose(log);
+        }
+    }
+#endif
 }
 
 }  // namespace ccrs

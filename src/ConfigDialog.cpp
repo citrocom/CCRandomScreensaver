@@ -91,6 +91,12 @@ void CreateTooltips(HWND dialog)
                L"randomly chosen screensaver (switching every 10 seconds if switching is enabled).\n"
                L"Unchecked: it shows a static symbol. Useful if a screensaver does not handle the "
                L"preview correctly.");
+    AddTooltip(tooltip, dialog, IDC_HIDE_DESKTOP,
+               L"Checked: the desktop is never visible. A black background lies behind the running "
+               L"screensaver and is shown briefly when switching. Screensavers that show the desktop "
+               L"(e.g. Bubbles) show black instead.\n"
+               L"Unchecked: such screensavers show the desktop, just as when Windows starts them. The "
+               L"desktop is also visible for a moment when switching.");
 }
 
 // --- List handling ----------------------------------------------------------
@@ -241,6 +247,7 @@ bool CollectSettings(HWND dialog, const DialogState& state, Settings& result)
 
     result.avoidRepeat = IsDlgButtonChecked(dialog, IDC_AVOID_REPEAT) == BST_CHECKED;
     result.livePreview = IsDlgButtonChecked(dialog, IDC_LIVE_PREVIEW) == BST_CHECKED;
+    result.hideDesktop = IsDlgButtonChecked(dialog, IDC_HIDE_DESKTOP) == BST_CHECKED;
     return true;
 }
 
@@ -266,6 +273,7 @@ void OnInitDialog(HWND dialog, DialogState& state)
     SendDlgItemMessageW(dialog, IDC_ROTATE_MINUTES, EM_LIMITTEXT, 4, 0);
     CheckDlgButton(dialog, IDC_AVOID_REPEAT, state.original.avoidRepeat ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dialog, IDC_LIVE_PREVIEW, state.original.livePreview ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(dialog, IDC_HIDE_DESKTOP, state.original.hideDesktop ? BST_CHECKED : BST_UNCHECKED);
     UpdateRotateControls(dialog);
 
     const std::wstring version = L"Version " CCRS_VERSION_WSTRING L"   " CCRS_COPYRIGHT_WSTRING;

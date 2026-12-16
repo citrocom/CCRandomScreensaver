@@ -70,6 +70,7 @@ Open the Windows *Screen Saver Settings*, select **CCRandomScreensaver** and cli
 | Switch to another screensaver every *n* minutes | Changes the screensaver periodically while it runs. |
 | Avoid showing the same screensaver twice in a row | Skips the previous screensaver as long as at least two are checked. |
 | Show a live preview ... | Live preview in the small monitor of the Windows dialog (switching every 10 seconds if switching is enabled) or a static symbol. |
+| Hide the desktop behind transparent screensavers | Checked (default): the desktop is never visible – a black background lies behind the running screensaver and is shown briefly when switching; screensavers that show the desktop (e.g. *Bubbles*) show black instead. Unchecked: such screensavers show the desktop, as when Windows starts them; the desktop is also visible for a moment when switching. |
 
 All controls have tooltips.
 
@@ -92,8 +93,9 @@ CCRandomScreensaver always waits for the screensaver it started.
 
 1. A black window covering all monitors hides the desktop.
 2. A random screensaver is started as a child process with `/s`. As soon as its window
-   is visible, the cover moves to the bottom of the window order, so it can never hide
-   the child.
+   is visible, the black window moves directly behind it: it can never hide the
+   screensaver, but it always stays above all other windows. Whenever no screensaver is
+   visible, the black window is – never the desktop.
 3. When the child ends, CCRandomScreensaver decides why:
    - **user input since the start** (keyboard/mouse, determined with
      `GetLastInputInfo`) – the user dismissed the screensaver: CCRandomScreensaver ends
@@ -102,10 +104,24 @@ CCRandomScreensaver always waits for the screensaver it started.
      for this run and another one is chosen;
    - **no input, ran longer** – it ended on its own: the next one is chosen.
 4. With switching enabled, the current screensaver is asked to close (`WM_CLOSE`) after
-   the interval – or terminated if it does not react within 3 seconds – and the next one
-   starts.
+   the interval – or terminated if it does not react within 3 seconds – and then the
+   next one starts (never the same one again, if there is an alternative). In between,
+   the screen is black for a moment.
 5. If no screensaver is left (none checked, or all failed), the black window acts as a
    blank screensaver until the next input.
+
+Some screensavers show the desktop as their background – *Bubbles*, for example, takes
+a picture of the screen when it starts. With the black window in place, they show black.
+With *Hide the desktop behind transparent screensavers* turned off, the black window is
+not shown at all (except as the blank screensaver of step 5): such screensavers show the
+desktop, and the desktop is visible for a moment when switching. Closing the current
+screensaver before starting the next one makes sure the next one never takes a picture
+of its predecessor.
+
+A screensaver started during switching does not always get the keyboard focus (Windows
+restricts which processes may take the foreground). So that a key press still ends the
+screensaver reliably, CCRandomScreensaver watches the keyboard itself (low-level
+keyboard hook on its own thread) and ends on any key press.
 
 The child process runs inside a Windows *job object* with *kill on close*. If
 CCRandomScreensaver ends for whatever reason – even if it is killed – Windows ends the
@@ -152,6 +168,7 @@ Stored per user under `HKEY_CURRENT_USER\Software\CITRO Computer\CCRandomScreens
 | `RotateMinutes` | REG_DWORD | 10 | Switching interval (1 – 1440) |
 | `AvoidRepeat` | REG_DWORD | 1 | 1 = no repeats |
 | `LivePreview` | REG_DWORD | 1 | 1 = live preview in the Windows dialog |
+| `HideDesktop` | REG_DWORD | 1 | 1 = black background behind the running screensaver |
 | `LastScreensaver` | REG_SZ | – | Screensaver shown last (for "no repeats") |
 
 Exclusions are stored by file name and remain in place even if a screensaver is

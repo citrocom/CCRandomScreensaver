@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string>
@@ -43,7 +44,6 @@ namespace {
 
 constexpr DWORD kPollMs = 100;                // how often the main loop checks the state
 constexpr ULONGLONG kMinHealthyRunMs = 3000;  // a child ending earlier counts as broken
-constexpr ULONGLONG kCoverLowerTimeoutMs = 5000;
 constexpr DWORD kCloseGraceMs = 3000;         // time a child gets to close politely
 constexpr ULONGLONG kPreviewSwitchMs = 10000; // switching interval in the small preview
 constexpr DWORD kStartSettleMs = 500;         // ignore input this long after start
@@ -62,15 +62,18 @@ public:
     size_t Size() const { return pool_.size(); }
 
     // Picks the next screensaver. With "avoid repeat", the previous one is
-    // skipped as long as there is any alternative.
-    std::optional<ScreensaverInfo> Next()
+    // skipped as long as there is any alternative. "alsoAvoid" (the one that
+    // is running right now) is always skipped if there is any alternative.
+    std::optional<ScreensaverInfo> Next(const std::wstring& alsoAvoid = std::wstring())
     {
         if (pool_.empty())
             return std::nullopt;
 
         std::vector<size_t> choices;
         for (size_t i = 0; i < pool_.size(); ++i) {
-            if (!(avoidRepeat_ && pool_.size() > 1 && pool_[i].key == last_))
+            const bool isLast = avoidRepeat_ && pool_[i].key == last_;
+            const bool isAvoided = !alsoAvoid.empty() && pool_[i].key == alsoAvoid;
+            if (!(pool_.size() > 1 && (isLast || isAvoided)))
                 choices.push_back(i);
         }
         if (choices.empty()) {
@@ -204,7 +207,11 @@ public:
             DestroyWindow(window_);
     }
 
-    bool Create(HINSTANCE instance)
+    // visible = false creates the cover without showing it (option "Hide
+    // the desktop" off): screensavers that take a picture of the screen when
+    // they start (e.g. Bubbles) then see the desktop, not a black screen.
+    // It is shown only for the blank screen (see ShowBlack).
+    bool Create(HINSTANCE instance, bool visible)
     {
         WNDCLASSEXW windowClass{};
         windowClass.cbSize = sizeof(windowClass);
@@ -225,51 +232,137 @@ public:
         if (!window_)
             return false;
 
+        // Let the screensaver started next take the foreground (keyboard
+        // focus) - needed above all when the cover stays hidden.
+        AllowSetForegroundWindow(ASFW_ANY);
+        if (!visible)
+            return true;
+
         ShowWindow(window_, SW_SHOW);
         UpdateWindow(window_);
         // Being the foreground process allows the child we start to take the
         // foreground (and the keyboard focus) for its own window.
         SetForegroundWindow(window_);
-        raised_ = true;
         return true;
     }
 
-    // Brings the cover to the very top (used while no child is visible).
+    // Tries to bring the cover to the very top. Note: Windows allows this
+    // only while this process may set the foreground window - which is no
+    // longer the case once a child screensaver has taken the foreground.
+    // That is why the cover is never moved away from the top (see PlaceBelow).
     void Raise()
     {
-        if (!window_ || raised_)
+        if (!window_)
             return;
         SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetForegroundWindow(window_);
-        raised_ = true;
     }
 
-    // Moves the cover to the bottom of the z-order once the child is visible,
-    // so it can never hide a screensaver whose window is not "topmost".
-    void Lower()
+    // Places the cover directly behind the given screensaver window. The
+    // cover can never hide that screensaver (even one whose window is not
+    // "topmost"), but stays above all other windows - so when the screensaver
+    // ends, the black cover is visible and not the desktop. Moving a window
+    // *down* needs no foreground rights.
+    void PlaceBelow(HWND top)
     {
-        if (!window_ || !raised_)
-            return;
-        SetWindowPos(window_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        raised_ = false;
+        if (window_ && top)
+            SetWindowPos(window_, top, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
-    bool IsRaised() const { return raised_; }
+    // Shows a cover that was created hidden (see Create), e.g. for the blank screen.
+    void ShowBlack()
+    {
+        if (window_ && !IsWindowVisible(window_))
+            ShowWindow(window_, SW_SHOW);
+    }
 
 private:
     HWND window_ = nullptr;
-    bool raised_ = false;
 };
 
+// ---------------------------------------------------------------------------
+// Keyboard watch for the full screen mode
+// ---------------------------------------------------------------------------
+// After switching, the new screensaver may not get the keyboard focus:
+// Windows only lets a process take the foreground under certain conditions,
+// and a screensaver started by a background process does not meet them.
+// Such a screensaver would not notice a key press. A low-level keyboard hook
+// (on its own thread, so it always answers quickly) notices every key press
+// and ends the screensaver - just like any screensaver should.
+class KeyboardWatch {
+public:
+    KeyboardWatch()
+    {
+        pressed_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        ready_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        instance_ = this;
+        thread_ = CreateThread(nullptr, 0, ThreadProc, this, 0, &threadId_);
+        if (thread_ && ready_)
+            WaitForSingleObject(ready_, 2000);  // message queue and hook are set up
+    }
+
+    ~KeyboardWatch()
+    {
+        if (thread_) {
+            PostThreadMessageW(threadId_, WM_QUIT, 0, 0);
+            WaitForSingleObject(thread_, 2000);
+            CloseHandle(thread_);
+        }
+        instance_ = nullptr;
+        if (ready_)
+            CloseHandle(ready_);
+        if (pressed_)
+            CloseHandle(pressed_);
+    }
+
+    KeyboardWatch(const KeyboardWatch&) = delete;
+    KeyboardWatch& operator=(const KeyboardWatch&) = delete;
+
+    bool KeyPressed() const { return pressed_ && WaitForSingleObject(pressed_, 0) == WAIT_OBJECT_0; }
+
+private:
+    static LRESULT CALLBACK HookProc(int code, WPARAM wParam, LPARAM lParam)
+    {
+        if (code == HC_ACTION && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && instance_)
+            SetEvent(instance_->pressed_);
+        return CallNextHookEx(nullptr, code, wParam, lParam);
+    }
+
+    static DWORD WINAPI ThreadProc(LPVOID param)
+    {
+        auto* self = static_cast<KeyboardWatch*>(param);
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);  // creates the message queue
+        HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, HookProc, GetModuleHandleW(nullptr), 0);
+        if (!hook)
+            DebugLog(L"Keyboard hook not available (error %lu)", GetLastError());
+        SetEvent(self->ready_);
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        }
+        if (hook)
+            UnhookWindowsHookEx(hook);
+        return 0;
+    }
+
+    static KeyboardWatch* instance_;
+    HANDLE pressed_ = nullptr;
+    HANDLE ready_ = nullptr;
+    HANDLE thread_ = nullptr;
+    DWORD threadId_ = 0;
+};
+
+KeyboardWatch* KeyboardWatch::instance_ = nullptr;
+
 // Shows only the black cover until the user does something.
-int RunBlankUntilInput(CoverWindow& cover)
+int RunBlankUntilInput(CoverWindow& cover, const KeyboardWatch& keyboard)
 {
     DebugLog(L"Nothing (left) to show - blank screen");
+    cover.ShowBlack();
     cover.Raise();
     const DWORD baseline = SettleAndGetInputBaseline(kGapSettleMs);
     for (;;) {
         WaitForProcessOrMessage(nullptr, kPollMs);
-        if (!PumpMessages() || InputSince(baseline))
+        if (!PumpMessages() || InputSince(baseline) || keyboard.KeyPressed())
             return 0;
     }
 }
@@ -583,65 +676,88 @@ int RunFullScreen(HINSTANCE instance)
     Picker picker(CollectCandidates(settings), settings.avoidRepeat, settings.lastSaver);
     const ULONGLONG switchMs = settings.rotate ? static_cast<ULONGLONG>(settings.rotateMinutes) * 60 * 1000 : 0;
 
+    // "Hide the desktop" on:  black cover, always directly behind the running
+    //                         screensaver - so between two screensavers the
+    //                         screen is black, and screensavers that take a
+    //                         picture of the screen (e.g. Bubbles) see black.
+    // "Hide the desktop" off: the cover stays hidden; such screensavers see
+    //                         the desktop, as when Windows starts them.
+    // Switching always closes the current screensaver first and then starts
+    // the next one, so the next one never "sees" its predecessor.
+    const bool hideDesktop = settings.hideDesktop;
+
     CoverWindow cover;
-    cover.Create(instance);
-    ChildSaver child;
+    cover.Create(instance, hideDesktop);
+    KeyboardWatch keyboard;
+    auto current = std::make_unique<ChildSaver>();
+    std::wstring currentKey;
+    std::wstring avoidKey;  // screensaver that was just switched away from
 
     DWORD gapInput = SettleAndGetInputBaseline(kStartSettleMs);
     for (;;) {
         // Input while no screensaver was visible ends everything.
-        if (!PumpMessages() || InputSince(gapInput))
+        if (!PumpMessages() || InputSince(gapInput) || keyboard.KeyPressed())
             return 0;
 
-        const std::optional<ScreensaverInfo> next = picker.Next();
+        const std::optional<ScreensaverInfo> next = picker.Next(avoidKey);
+        avoidKey.clear();
         if (!next)
-            return RunBlankUntilInput(cover);
+            return RunBlankUntilInput(cover, keyboard);
 
-        if (!child.Start(next->path, L"/s")) {
+        if (!current->Start(next->path, L"/s")) {
             picker.Remove(next->key);
             continue;
         }
-        bool remembered = false;  // stored as "last" only once it proved to work
+        currentKey = next->key;
 
-        const DWORD launchInput = LastInputTick();
-        const ULONGLONG started = GetTickCount64();
+        DWORD launchInput = LastInputTick();
+        ULONGLONG started = GetTickCount64();
+        HWND coveredWindow = nullptr;  // screensaver window the cover sits behind
+        bool remembered = false;       // stored as "last" only once it proved to work
 
         for (;;) {
-            const bool ended = WaitForProcessOrMessage(child.Handle(), kPollMs);
-            if (!PumpMessages()) {
-                child.Kill();
+            const bool ended = WaitForProcessOrMessage(current->Handle(), kPollMs);
+            if (!PumpMessages())
+                return 0;  // destructors end the screensaver
+            if (keyboard.KeyPressed()) {
+                DebugLog(L"Key pressed - exiting");
                 return 0;
             }
             const ULONGLONG elapsed = GetTickCount64() - started;
 
             if (ended) {
-                child.Release();
+                current->Release();
                 if (InputSince(launchInput)) {
-                    DebugLog(L"%s ended after user input - exiting", next->key.c_str());
+                    DebugLog(L"%s ended after user input - exiting", currentKey.c_str());
                     return 0;
                 }
                 if (elapsed < kMinHealthyRunMs) {
-                    DebugLog(L"%s ended after %llu ms without input - skipping it", next->key.c_str(), elapsed);
-                    picker.Remove(next->key);
+                    DebugLog(L"%s ended after %llu ms without input - skipping it", currentKey.c_str(), elapsed);
+                    picker.Remove(currentKey);
                 }
-                cover.Raise();
-                break;
+                break;  // with "Hide the desktop" the black cover is visible now
             }
 
-            // Once the child shows its window, get the cover out of the way.
-            if (cover.IsRaised() && (child.HasVisibleWindow() || elapsed > kCoverLowerTimeoutMs))
-                cover.Lower();
+            // Keep the black cover directly behind the screensaver's window.
+            if (hideDesktop) {
+                const HWND mainWindow = current->MainWindow();
+                if (mainWindow && mainWindow != coveredWindow) {
+                    cover.PlaceBelow(mainWindow);
+                    coveredWindow = mainWindow;
+                }
+            }
 
             if (!remembered && elapsed >= kMinHealthyRunMs) {
-                Settings::SaveLastScreensaver(next->key);
+                Settings::SaveLastScreensaver(currentKey);
                 remembered = true;
             }
 
-            // Time to switch to another screensaver?
+            // Time to switch? Close the current one; the outer loop starts
+            // another one (not the same again, if there is any alternative).
             if (switchMs && elapsed >= switchMs) {
                 DebugLog(L"Switching after %llu ms", elapsed);
-                cover.Raise();
-                child.Close(nullptr, kCloseGraceMs);
+                current->Close(nullptr, kCloseGraceMs);
+                avoidKey = currentKey;
                 break;
             }
         }
