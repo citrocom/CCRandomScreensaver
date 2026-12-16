@@ -8,6 +8,8 @@ CCRandomScreensaver does not draw anything itself. It behaves like a normal scre
 towards Windows, but delegates the drawing to another screensaver, which it starts as a
 child process.
 
+![CCRandomScreensaver settings dialog](docs/settings.png)
+
 ## Features
 
 - Picks a random screensaver from all installed `.scr` files
